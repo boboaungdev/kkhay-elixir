@@ -34,7 +34,7 @@ Add `kkhay` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:kkhay, "~> 1.0.4"}
+    {:kkhay, "~> 1.0.5"}
   ]
 end
 ```
@@ -64,13 +64,13 @@ client = Kkhay.client(System.get_env("KKHAY_API_KEY"))
 Accept stablecoins, native coins, or let the customer choose their chain on checkout:
 
 ```elixir
-# Example: USDT on BNB Smart Chain (BSC)
+# Example: USDC on Base (EVM chains support native + ERC-20/BEP-20 tokens)
 {:ok, response} =
   Kkhay.create_invoice(client, %{
     amount: 49.99,
     currency: "USD",
-    pay_network: "bsc",       # "bsc" | "polygon" | "base" | "arbitrum" | "ethereum" | "solana" | "bitcoin" | "ton"
-    pay_token: "USDT",        # "USDT" | "USDC" | "BTC" | "ETH" | "SOL" | "TON"
+    pay_network: "base",      # "base" | "bsc" | "polygon" | "arbitrum" | "ethereum" | "solana" | "bitcoin" | "ton"
+    pay_token: "USDC",        # Non-EVM chains accept native coins only ("SOL", "TON", "TRX", "BTC", "XRP", etc.)
     order_id: "ORDER-7711",   # Your internal order ID
     title: "Pro Subscription",
     customer_email: "elixirdev@example.com",
@@ -114,6 +114,10 @@ IO.puts("Status: #{invoice["status"]}") # WAITING | PAID | EXPIRED | CANCELED
 # List invoices with pagination
 {:ok, list} = Kkhay.list_invoices(client, %{status: "PAID", limit: 10})
 IO.puts("Total Paid Invoices: #{list["totalCount"]}")
+
+# Check Gateway API health
+{:ok, health} = Kkhay.check_health(client)
+IO.puts("Health Status: #{health["status"]}")
 ```
 
 ---
@@ -134,7 +138,7 @@ defmodule MyAppWeb.KkhayWebhookController do
 
     case Webhook.parse_event(raw_body, signature, secret) do
       {:ok, event} ->
-        if event["event"] == "payment.paid" do
+        if event["event"] in ["payment.paid", "payment.finished"] do
           # Fulfill customer order in database
           MyApp.Orders.complete_order(event["order_id"], event["tx_hash"])
         end
@@ -154,14 +158,16 @@ end
 
 ## 🌐 Supported Networks & Families
 
-| Network Family | Popular Chains | Supported Tokens |
+> **Non-EVM Native-Only Rule:** EVM networks (`185+` chains including `base`, `bsc`, `polygon`, `arbitrum`, `ethereum`, `optimism`, `avalanche`) support **both native coins and ERC-20/BEP-20 tokens** (`USDC`, `USDT`, `ETH`, `BNB`, `POL`, `DAI`). Non-EVM chains accept **native coins only**.
+
+| Network Family | Popular Chains | Supported Assets |
 | :--- | :--- | :--- |
-| **EVM (180+ Chains)** | Ethereum, BNB Smart Chain, Polygon, Arbitrum, Base, Optimism, Avalanche | USDT, USDC, ETH, BNB, POL, AVAX, DAI, ERC-20s |
-| **UTXO** | Bitcoin, Dogecoin, Litecoin, Bitcoin Cash | BTC, DOGE, LTC, BCH |
-| **Solana** | Solana Mainnet | SOL, USDT, USDC |
-| **TON** | The Open Network | TON, USDT |
-| **Tron (TVM)** | Tron Mainnet | TRX, USDT |
-| **XRPL** | XRP Ledger | XRP |
+| **EVM (185+ Chains)** | Base, BNB Smart Chain, Polygon, Arbitrum, Ethereum, Optimism, Avalanche | USDC, USDT, ETH, BNB, POL, AVAX, DAI, ERC-20s |
+| **UTXO** | Bitcoin, Dogecoin, Litecoin, Bitcoin Cash | BTC, DOGE, LTC, BCH (native only) |
+| **Solana** | Solana Mainnet | SOL (native only) |
+| **TON** | The Open Network | TON (native only) |
+| **Tron (TVM)** | Tron Mainnet | TRX (native only) |
+| **XRPL** | XRP Ledger | XRP (native only) |
 
 ---
 

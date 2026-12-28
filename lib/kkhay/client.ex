@@ -6,6 +6,10 @@ defmodule Kkhay.Client do
 
   alias Kkhay.ApiError
 
+  @version "1.0.5"
+
+  def version, do: @version
+
   defstruct [
     :api_key,
     base_url: "https://api.kkhay.com",
@@ -127,14 +131,14 @@ defmodule Kkhay.Client do
     base = %{
       "amount" => amount,
       "priceAmount" => amount,
-      "currency" => to_string(currency),
-      "priceCurrency" => to_string(currency),
-      "type" => String.upcase(to_string(type))
+      "currency" => currency |> to_string() |> String.trim() |> String.upcase(),
+      "priceCurrency" => currency |> to_string() |> String.trim() |> String.upcase(),
+      "type" => type |> to_string() |> String.trim() |> String.upcase()
     }
 
     base
-    |> maybe_put("payNetwork", network && String.downcase(to_string(network)))
-    |> maybe_put("payToken", token && String.upcase(to_string(token)))
+    |> maybe_put("payNetwork", normalize_text(network, :downcase))
+    |> maybe_put("payToken", normalize_text(token, :upcase))
     |> maybe_put("settlementAsset", settlement)
     |> maybe_put("orderId", order_id)
     |> maybe_put("title", title)
@@ -175,7 +179,7 @@ defmodule Kkhay.Client do
     headers = [
       {~c"accept", ~c"application/json"},
       {~c"x-api-key", String.to_charlist(client.api_key)},
-      {~c"user-agent", ~c"kkhay-elixir/1.0.4"}
+      {~c"user-agent", String.to_charlist("kkhay-elixir/" <> @version)}
     ]
 
     http_method = method |> to_string() |> String.downcase() |> String.to_atom()
@@ -194,7 +198,7 @@ defmodule Kkhay.Client do
     http_opts = [timeout: client.timeout, connect_timeout: 10_000]
 
     case :httpc.request(http_method, http_req, http_opts, body_format: :binary) do
-      {:ok, {{_http_ver, status_code, _phrase}, _resp_headers, resp_body}} ->
+      {:ok, {{_http_ver, status_code, _phrase}, resp_headers, resp_body}} ->
         decoded =
           case Jason.decode(resp_body) do
             {:ok, json} -> json
@@ -204,13 +208,62 @@ defmodule Kkhay.Client do
         if status_code >= 400 do
           msg = decoded["message"] || decoded["error"] || "HTTP #{status_code} Error"
           code = decoded["code"]
-          {:error, %ApiError{status: status_code, message: msg, code: code, details: decoded["details"]}}
+          retry_after = parse_retry_after(resp_headers, decoded)
+
+          {:error,
+           %ApiError{
+             status: status_code,
+             message: msg,
+             code: code,
+             details: decoded["details"],
+             retry_after: retry_after
+           }}
         else
           {:ok, decoded}
         end
 
       {:error, reason} ->
         {:error, %ApiError{status: 500, message: "Network error: #{inspect(reason)}"}}
+    end
+  end
+
+  @doc false
+  @spec parse_retry_after(list(), map()) :: pos_integer() | nil
+  def parse_retry_after(resp_headers, decoded) when is_list(resp_headers) and is_map(decoded) do
+    header_val =
+      Enum.find_value(resp_headers, fn
+        {key, val} ->
+          if String.downcase(to_string(key)) == "retry-after" do
+            parse_positive_int(to_string(val))
+          end
+
+        _ ->
+          nil
+      end)
+
+    header_val || parse_positive_int(decoded["retryAfter"])
+  end
+
+  defp parse_positive_int(val) when is_integer(val) and val > 0, do: val
+
+  defp parse_positive_int(val) when is_binary(val) do
+    case Integer.parse(String.trim(val)) do
+      {num, ""} when num > 0 -> num
+      _ -> nil
+    end
+  end
+
+  defp parse_positive_int(_), do: nil
+
+  defp normalize_text(nil, _mode), do: nil
+
+  defp normalize_text(val, mode) do
+    trimmed = val |> to_string() |> String.trim()
+
+    cond do
+      trimmed == "" -> nil
+      mode == :downcase -> String.downcase(trimmed)
+      mode == :upcase -> String.upcase(trimmed)
     end
   end
 

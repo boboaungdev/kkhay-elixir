@@ -4,7 +4,7 @@ defmodule Kkhay.MixProject do
   def project do
     [
       app: :kkhay,
-      version: "1.0.4",
+      version: "1.0.5",
       elixir: "~> 1.14",
       start_permanent: Mix.env() == :prod,
       description: "Official Elixir and Phoenix SDK for K Khay — The Non-Custodial Crypto Payment Gateway (190+ Networks, 500+ Currencies).",

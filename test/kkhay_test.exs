@@ -8,6 +8,7 @@ defmodule KkhayTest do
     client = Kkhay.client("test_key")
     assert client.api_key == "test_key"
     assert client.base_url == "https://api.kkhay.com"
+    assert Client.version() == "1.0.5"
   end
 
   test "client initialization raises on empty key" do
@@ -24,6 +25,10 @@ defmodule KkhayTest do
     client = Kkhay.client("test_key")
     assert Client.get_url(client, "/v1/gateway/invoices") == "https://api.kkhay.com/v1/gateway/invoices"
     assert Client.get_url(client, "v1/gateway/invoices") == "https://api.kkhay.com/v1/gateway/invoices"
+    assert Client.get_url(client, "/health") == "https://api.kkhay.com/health"
+
+    assert Code.ensure_loaded!(Kkhay)
+    assert function_exported?(Kkhay, :check_health, 1)
 
     local_client = Kkhay.client("test_key", base_url: "http://localhost:3000")
     assert Client.get_url(local_client, "/v1/gateway/invoices") == "http://localhost:3000/api/v1/gateway/invoices"
@@ -50,11 +55,23 @@ defmodule KkhayTest do
   end
 
   test "query normalization formats status and types" do
-    query = %{status: "paid", limit: 10, page: 1}
+    query = %{status: "paid", type: "payment", search: "ORD-99", limit: 10, page: 1}
     normalized = Client.normalize_query(query)
     assert normalized["status"] == "PAID"
+    assert normalized["type"] == "PAYMENT"
+    assert normalized["search"] == "ORD-99"
     assert normalized["limit"] == "10"
     assert normalized["page"] == "1"
+  end
+
+  test "parse_retry_after extracts positive integers from header or body" do
+    assert Client.parse_retry_after([{~c"retry-after", ~c"45"}], %{"retryAfter" => 30}) == 45
+    assert Client.parse_retry_after([], %{"retryAfter" => 30}) == 30
+    assert Client.parse_retry_after([{~c"retry-after", ~c"invalid"}], %{}) == nil
+    assert Client.parse_retry_after([], %{"retryAfter" => 0}) == nil
+
+    err = %Kkhay.ApiError{status: 429, message: "Rate limited", retry_after: 60}
+    assert err.retry_after == 60
   end
 
   test "webhook signature verification" do
@@ -74,6 +91,8 @@ defmodule KkhayTest do
 
     # Valid
     assert Webhook.verify_signature(payload, signature, secret) == true
+    assert Webhook.verify_signature(payload, "  " <> signature <> "\n", secret) == true
+    assert Webhook.verify_signature(payload, String.upcase(signature), secret) == true
     assert Kkhay.verify_webhook_signature(payload, signature, secret) == true
 
     # Tampered
@@ -82,11 +101,17 @@ defmodule KkhayTest do
     # Wrong secret
     assert Webhook.verify_signature(payload, signature, "wrong_secret") == false
 
-    # Empty signature
+    # Empty or whitespace signature
     assert Webhook.verify_signature(payload, "", secret) == false
+    assert Webhook.verify_signature(payload, "   ", secret) == false
 
     # Nil signature
     assert Webhook.verify_signature(payload, nil, secret) == false
+
+    # Empty, whitespace, or nil secret
+    assert Webhook.verify_signature(payload, signature, "") == false
+    assert Webhook.verify_signature(payload, signature, "   ") == false
+    assert Webhook.verify_signature(payload, signature, nil) == false
   end
 
   test "webhook parse event" do

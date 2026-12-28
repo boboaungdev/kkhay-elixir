@@ -1,5 +1,5 @@
 defmodule Kkhay.ApiError do
-  defexception [:status, :message, :code, :details]
+  defexception [:status, :message, :code, :details, :retry_after]
 
   @impl true
   def message(%{status: status, message: msg, code: nil}) do

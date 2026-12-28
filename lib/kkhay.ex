@@ -31,8 +31,8 @@ defmodule Kkhay do
         Kkhay.create_invoice(client, %{
           amount: 49.99,
           currency: "USD",
-          pay_network: "bsc",
-          pay_token: "USDT",
+          pay_network: "base",
+          pay_token: "USDC",
           order_id: "ORD-1234",
           title: "Pro Subscription"
         })
@@ -82,5 +82,17 @@ defmodule Kkhay do
     query_string = URI.encode_query(normalized)
     path = if query_string == "", do: "/v1/gateway/invoices", else: "/v1/gateway/invoices?#{query_string}"
     Client.request(client, :get, path)
+  end
+
+  @doc """
+  Checks connectivity and health of the K Khay Gateway API.
+
+  ## Examples
+
+      {:ok, health} = Kkhay.check_health(client)
+      IO.puts("Status: \#{health["status"]}")
+  """
+  def check_health(%Client{} = client) do
+    Client.request(client, :get, "/health")
   end
 end
